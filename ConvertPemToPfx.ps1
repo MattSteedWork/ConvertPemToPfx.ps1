@@ -1,42 +1,39 @@
-# Convert-PemToPfx.ps1
+# ConvertPemToPfx.ps1
 
 param (
-    [string]$PemFile = "C:\Path\To\administrator.pem",
-    [string]$OutPfx = "C:\Path\To\administrator.pfx",
-    [string]$PfxPassword = ""
+    [string]$PemFile = ".\administrator.pem",
+    [string]$OutPfx = ".\administrator.pfx",
+    [string]$Password = ""
 )
 
-# Read the full PEM content
+# Load PEM content
 $pemContent = Get-Content $PemFile -Raw
 
-# Extract the certificate block
+# Extract certificate
 $certMatch = [regex]::Match($pemContent, '-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----', 'Singleline')
 if (!$certMatch.Success) {
     Write-Error "❌ Could not find certificate block in PEM."
-    exit
+    return
 }
-$certBase64 = $certMatch.Groups[1].Value -replace '\s+', ''
-$certBytes = [Convert]::FromBase64String($certBase64)
-$certificate = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList $certBytes
+$certBytes = [Convert]::FromBase64String($certMatch.Groups[1].Value -replace '\s+', '')
+$cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 -ArgumentList $certBytes
 
-# Extract the private key block
+# Extract private key
 $keyMatch = [regex]::Match($pemContent, '-----BEGIN PRIVATE KEY-----(.*?)-----END PRIVATE KEY-----', 'Singleline')
 if (!$keyMatch.Success) {
     Write-Error "❌ Could not find private key block in PEM."
-    exit
+    return
 }
-$keyBase64 = $keyMatch.Groups[1].Value -replace '\s+', ''
-$keyBytes = [Convert]::FromBase64String($keyBase64)
-
-# Import the private key using CNG (requires Win10+)
+$keyBytes = [Convert]::FromBase64String($keyMatch.Groups[1].Value -replace '\s+', '')
 $privateKey = [System.Security.Cryptography.RSA]::Create()
-$privateKey.ImportPkcs8PrivateKey($keyBytes, [ref]0)
+$bytesRead = 0
+$privateKey.ImportPkcs8PrivateKey($keyBytes, [ref]$bytesRead)
 
-# Attach the private key to the cert
-$certificate = $certificate.CopyWithPrivateKey($privateKey)
+# Combine cert + key
+$certWithKey = $cert.CopyWithPrivateKey($privateKey)
 
 # Export to PFX
-$pfxBytes = $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pfx, $PfxPassword)
-[IO.File]::WriteAllBytes($OutPfx, $pfxBytes)
+$pfxBytes = $certWithKey.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pfx, $Password)
+[System.IO.File]::WriteAllBytes($OutPfx, $pfxBytes)
 
-Write-Host "`n✅ Exported to PFX successfully:`n$OutPfx" -ForegroundColor Green
+Write-Host "`n✅ PFX successfully written to: $OutPfx" -ForegroundColor Green
